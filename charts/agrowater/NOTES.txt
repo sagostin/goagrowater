@@ -1,0 +1,45 @@
+Thank you for installing Agrowater!
+
+Release: {{ .Release.Name }}
+Namespace: {{ .Release.Namespace }}
+
+To learn more about Agrowater, visit https://agrowater.app/docs
+
+== Configuration ==
+
+Required values:
+- postgresql.url: PostgreSQL connection string (e.g., postgres://user:pass@host:5432/db)
+
+Optional backend configuration:
+- backend.replicas: Number of backend replicas (default: 2)
+- backend.jwtSecret: JWT signing secret (default: "change-me-in-production")
+- backend.corsOrigins: Allowed CORS origins
+
+== Quick Start ==
+
+1. Create a namespace:
+   kubectl create namespace agrowater
+
+2. Install with custom values:
+   helm install agrowater ./charts/agrowater \
+     --namespace agrowater \
+     --set postgresql.url="postgres://user:pass@postgres:5432/agrowater" \
+     --set backend.jwtSecret="your-secret-key"
+
+3. Check deployment status:
+   kubectl get pods -n agrowater
+
+== Ingress ==
+
+To enable ingress:
+  helm install agrowater ./charts/agrowater \
+    --set ingress.enabled=true \
+    --set ingress.hosts[0].host=agrowater.example.com
+
+== Database ==
+
+By default, this chart includes a PostgreSQL dependency. For production,
+use an external PostgreSQL instance:
+  helm install agrowater ./charts/agrowater \
+    --set postgresql.enabled=false \
+    --set postgresql.url="postgres://user:pass@external-host:5432/db"

@@ -1,0 +1,13 @@
+apiVersion: v2
+name: agrowater
+description: A Helm chart for Agrowater - Irrigation Design Platform
+type: application
+version: 0.1.0
+appVersion: "1.0"
+keywords:
+  - irrigation
+  - agriculture
+  - farming
+maintainers:
+  - name: Agrowater
+    url: https://agrowater.app

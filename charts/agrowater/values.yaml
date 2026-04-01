@@ -1,0 +1,61 @@
+nameOverride: ""
+fullnameOverride: ""
+
+backend:
+  replicas: 2
+  image:
+    repository: ghcr.io/agrowater/backend
+    tag: ""
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+  corsOrigins: "https://app.agrowater.app"
+  jwtSecret: ""
+  smtp:
+    host: ""
+    port: 587
+    password: ""
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+  resources:
+    requests:
+      memory: 256Mi
+      cpu: 100m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: agrowater.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+postgresql:
+  enabled: true
+  auth:
+    database: agrowater
+    username: agrowater
+    password: ""
+  primary:
+    persistence:
+      enabled: true
+      size: 10Gi
+
+minio:
+  enabled: true
+  auth:
+    rootUser: ""
+    rootPassword: ""
+  persistence:
+    enabled: true
+    size: 10Gi

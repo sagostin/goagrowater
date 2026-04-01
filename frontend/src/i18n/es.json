@@ -1,0 +1,79 @@
+{
+  "app": {
+    "name": "Agrowater",
+    "tagline": "Plataforma de Diseño de Riego"
+  },
+  "nav": {
+    "dashboard": "Panel",
+    "projects": "Proyectos",
+    "settings": "Configuración"
+  },
+  "auth": {
+    "login": "Iniciar Sesión",
+    "register": "Registrarse",
+    "logout": "Cerrar Sesión",
+    "email": "Correo electrónico",
+    "password": "Contraseña",
+    "name": "Nombre"
+  },
+  "project": {
+    "new": "Nuevo Proyecto",
+    "name": "Nombre del Proyecto",
+    "description": "Descripción",
+    "climateZone": "Zona Climática",
+    "parcels": "Parcelas",
+    "totalArea": "Área Total",
+    "invite": "Invitar Colaborador",
+    "share": "Enlace para Compartir"
+  },
+  "parcel": {
+    "name": "Nombre de Parcela",
+    "area": "Área",
+    "slope": "Pendiente",
+    "aspect": "Orientación",
+    "no_parcels": "Sin parcelas aún. Abra el editor de mapas para dibujar parcelas."
+  },
+  "design": {
+    "crop": "Cultivo",
+    "soil": "Tipo de Suelo",
+    "system": "Sistema de Riego",
+    "drip": "Goteo",
+    "micro_sprinkler": "Micro-aspersor",
+    "impact_sprinkler": "Aspersor de Impacto",
+    "center_pivot": "Pivote Central",
+    "run_design": "Ejecutar Diseño",
+    "peak_demand": "Demanda Diaria Pico",
+    "flow_rate": "Caudal de Diseño",
+    "tdh": "Altura Dinámica Total",
+    "emitter_flow": "Caudal del Emisor",
+    "emitter_spacing": "Espaciamiento del Emisor",
+    "row_spacing": "Espaciamiento de Filas",
+    "plant_spacing": "Espaciamiento de Plantas",
+    "standard": "Estándar",
+    "warnings": "Advertencias",
+    "no_results": "Ejecute el motor de diseño para ver resultados"
+  },
+  "map": {
+    "open_editor": "Abrir Editor de Mapas",
+    "import": "Importar GeoJSON",
+    "export": "Exportar",
+    "draw_parcel": "Parcela",
+    "draw_row": "Fila/Camino",
+    "draw_marker": "Marcador",
+    "select": "Seleccionar"
+  },
+  "export": {
+    "pdf": "Exportar Informe PDF",
+    "csv": "Exportar Lista de Materiales (CSV)",
+    "geojson": "Exportar GeoJSON"
+  },
+  "common": {
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "create": "Crear",
+    "delete": "Eliminar",
+    "edit": "Editar",
+    "loading": "Cargando...",
+    "no_data": "Sin datos"
+  }
+}

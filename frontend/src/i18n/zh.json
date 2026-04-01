@@ -1,0 +1,79 @@
+{
+  "app": {
+    "name": "Agrowater",
+    "tagline": "灌溉设计平台"
+  },
+  "nav": {
+    "dashboard": "仪表盘",
+    "projects": "项目",
+    "settings": "设置"
+  },
+  "auth": {
+    "login": "登录",
+    "register": "注册",
+    "logout": "退出",
+    "email": "邮箱",
+    "password": "密码",
+    "name": "姓名"
+  },
+  "project": {
+    "new": "新建项目",
+    "name": "项目名称",
+    "description": "描述",
+    "climateZone": "气候区",
+    "parcels": "地块",
+    "totalArea": "总面积",
+    "invite": "邀请协作者",
+    "share": "分享链接"
+  },
+  "parcel": {
+    "name": "地块名称",
+    "area": "面积",
+    "slope": "坡度",
+    "aspect": "坡向",
+    "no_parcels": "暂无地块。请打开地图编辑器绘制地块。"
+  },
+  "design": {
+    "crop": "作物",
+    "soil": "土壤类型",
+    "system": "灌溉系统",
+    "drip": "滴灌",
+    "micro_sprinkler": "微喷",
+    "impact_sprinkler": "冲击式喷灌",
+    "center_pivot": "中心支轴式喷灌",
+    "run_design": "运行设计",
+    "peak_demand": "峰值日需求",
+    "flow_rate": "设计流量",
+    "tdh": "总扬程",
+    "emitter_flow": "滴头流量",
+    "emitter_spacing": "滴头间距",
+    "row_spacing": "行距",
+    "plant_spacing": "株距",
+    "standard": "标准",
+    "warnings": "警告",
+    "no_results": "运行设计引擎查看结果"
+  },
+  "map": {
+    "open_editor": "打开地图编辑器",
+    "import": "导入 GeoJSON",
+    "export": "导出",
+    "draw_parcel": "地块",
+    "draw_row": "行/路径",
+    "draw_marker": "标记",
+    "select": "选择"
+  },
+  "export": {
+    "pdf": "导出 PDF 报告",
+    "csv": "导出血料清单 (CSV)",
+    "geojson": "导出 GeoJSON"
+  },
+  "common": {
+    "save": "保存",
+    "cancel": "取消",
+    "create": "创建",
+    "delete": "删除",
+    "edit": "编辑",
+    "loading": "加载中...",
+    "no_data": "暂无数据"
+  }
+}

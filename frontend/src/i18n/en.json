@@ -1,0 +1,79 @@
+{
+  "app": {
+    "name": "Agrowater",
+    "tagline": "Irrigation Design Platform"
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "projects": "Projects",
+    "settings": "Settings"
+  },
+  "auth": {
+    "login": "Sign In",
+    "register": "Register",
+    "logout": "Logout",
+    "email": "Email",
+    "password": "Password",
+    "name": "Name"
+  },
+  "project": {
+    "new": "New Project",
+    "name": "Project Name",
+    "description": "Description",
+    "climateZone": "Climate Zone",
+    "parcels": "Parcels",
+    "totalArea": "Total Area",
+    "invite": "Invite Collaborator",
+    "share": "Share Link"
+  },
+  "parcel": {
+    "name": "Parcel Name",
+    "area": "Area",
+    "slope": "Slope",
+    "aspect": "Aspect",
+    "no_parcels": "No parcels yet. Open the map editor to draw parcels."
+  },
+  "design": {
+    "crop": "Crop",
+    "soil": "Soil Type",
+    "system": "Irrigation System",
+    "drip": "Drip",
+    "micro_sprinkler": "Micro-Sprinkler",
+    "impact_sprinkler": "Impact Sprinkler",
+    "center_pivot": "Center Pivot",
+    "run_design": "Run Design",
+    "peak_demand": "Peak Daily Demand",
+    "flow_rate": "Design Flow Rate",
+    "tdh": "Total Dynamic Head",
+    "emitter_flow": "Emitter Flow",
+    "emitter_spacing": "Emitter Spacing",
+    "row_spacing": "Row Spacing",
+    "plant_spacing": "Plant Spacing",
+    "standard": "Standard",
+    "warnings": "Warnings",
+    "no_results": "Run the design engine to see results"
+  },
+  "map": {
+    "open_editor": "Open Map Editor",
+    "import": "Import GeoJSON",
+    "export": "Export",
+    "draw_parcel": "Parcel",
+    "draw_row": "Row/Path",
+    "draw_marker": "Marker",
+    "select": "Select"
+  },
+  "export": {
+    "pdf": "Export PDF Report",
+    "csv": "Export Material List (CSV)",
+    "geojson": "Export GeoJSON"
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "create": "Create",
+    "delete": "Delete",
+    "edit": "Edit",
+    "loading": "Loading...",
+    "no_data": "No data"
+  }
+}
