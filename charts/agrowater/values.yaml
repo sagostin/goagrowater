@@ -51,11 +51,11 @@ postgresql:
       enabled: true
       size: 10Gi
 
-minio:
+rustfs:
   enabled: true
   auth:
-    rootUser: ""
-    rootPassword: ""
+    accessKey: ""
+    secretKey: ""
   persistence:
     enabled: true
     size: 10Gi

@@ -16,11 +16,11 @@ const ROLE_HIERARCHY: Record<Role, number> = {
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<{ id: string; email: string; name: string } | null>(null)
-  const token = ref<string | null>(localStorage.getItem('token'))
+  const token = ref<string | null>(null)
   const workspaceId = ref<string | null>(localStorage.getItem('workspace_id'))
   const role = ref<Role | null>(localStorage.getItem('role') as Role | null)
 
-  const isAuthenticated = computed(() => !!token.value)
+  const isAuthenticated = computed(() => !!user.value)
 
   const isOwner = computed(() => role.value === 'owner')
   const isAdmin = computed(() => role.value === 'owner' || role.value === 'admin')
@@ -32,46 +32,43 @@ export const useAuthStore = defineStore('auth', () => {
     return userLevel >= ROLE_HIERARCHY[minRole]
   }
 
-  axios.defaults.headers.common['Authorization'] = token.value ? `Bearer ${token.value}` : ''
-
   async function login(email: string, password: string) {
-    const { data } = await axios.post(`${API}/auth/login`, { email, password })
-    setAuth(data.token, data.user, data.workspace_id, data.role)
+    const { data } = await axios.post(`${API}/auth/login`, { email, password }, {
+      withCredentials: true,
+    })
+    user.value = data.user
+    token.value = data.token
+    if (data.workspace_id) {
+      workspaceId.value = data.workspace_id
+      localStorage.setItem('workspace_id', data.workspace_id)
+    }
+    if (data.role) {
+      role.value = data.role as Role
+      localStorage.setItem('role', data.role)
+    }
   }
 
   async function register(email: string, password: string, name: string) {
-    const { data } = await axios.post(`${API}/auth/register`, { email, password, name })
-    setAuth(data.token, data.user, data.workspace_id, data.role)
-  }
-
-  function setAuth(newToken: string, newUser: { id: string; email: string; name: string }, newWorkspaceId?: string, newRole?: string) {
-    token.value = newToken
-    user.value = newUser
-    if (newWorkspaceId) {
-      workspaceId.value = newWorkspaceId
-      localStorage.setItem('workspace_id', newWorkspaceId)
-    }
-    if (newRole) {
-      role.value = newRole as Role
-      localStorage.setItem('role', newRole)
-    }
-    localStorage.setItem('token', newToken)
-    axios.defaults.headers.common['Authorization'] = `Bearer ${newToken}`
+    const { data } = await axios.post(`${API}/auth/register`, { email, password, name }, {
+      withCredentials: true,
+    })
+    user.value = data.user
+    token.value = data.token
   }
 
   function logout() {
-    token.value = null
     user.value = null
+    token.value = null
     workspaceId.value = null
     role.value = null
-    localStorage.removeItem('token')
     localStorage.removeItem('workspace_id')
     localStorage.removeItem('role')
-    delete axios.defaults.headers.common['Authorization']
   }
 
   async function fetchWorkspaces() {
-    const { data } = await axios.get(`${API}/workspaces`)
+    const { data } = await axios.get(`${API}/workspaces`, {
+      withCredentials: true,
+    })
     if (data.workspaces?.length > 0) {
       workspaceId.value = data.workspaces[0].id
       localStorage.setItem('workspace_id', data.workspaces[0].id)
@@ -79,9 +76,24 @@ export const useAuthStore = defineStore('auth', () => {
     return data.workspaces
   }
 
+  async function checkAuth() {
+    try {
+      const { data } = await axios.get(`${API}/auth/me`, {
+        withCredentials: true,
+      })
+      user.value = data.user
+      role.value = data.role as Role
+      return true
+    } catch {
+      user.value = null
+      role.value = null
+      return false
+    }
+  }
+
   return { 
     user, token, workspaceId, role, 
     isAuthenticated, isOwner, isAdmin, isEngineer, isViewer, hasMinRole,
-    login, register, logout, fetchWorkspaces 
+    login, register, logout, fetchWorkspaces, checkAuth
   }
 })

@@ -1,0 +1,1527 @@
+openapi: 3.0.3
+info:
+  title: Agrowater API
+  description: |
+    REST API for Agrowater - Irrigation Design Platform.
+    
+    ## Authentication
+    All protected endpoints require a Bearer token in the Authorization header:
+    ```
+    Authorization: Bearer <token>
+    ```
+    
+    Alternatively, the token can be passed as an httpOnly cookie named `token`.
+    
+    ## Rate Limiting
+    - General API: 100 requests/minute
+    - Auth endpoints: 5 requests/minute
+    - Workspace endpoints: configurable per workspace
+    
+    ## Errors
+    All errors return a JSON object with an `error` field:
+    ```json
+    {"error": "error message"}
+    ```
+  version: 0.1.0
+  contact:
+    name: Agrowater Support
+    url: https://agrowater.app/support
+  license:
+    name: BSL 1.1 / MIT
+    url: https://github.com/agrowater/agrowater/blob/main/LICENSE
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local development
+  - url: https://api.agrowater.app/api/v1
+    description: Production
+
+tags:
+  - name: Health
+    description: Service health check
+  - name: Auth
+    description: Authentication and registration
+  - name: Workspaces
+    description: Workspace management
+  - name: Projects
+    description: Project management
+  - name: Parcels
+    description: Parcel/field management with geometry
+  - name: Crops
+    description: Crop database
+  - name: Soils
+    description: Soil type database
+  - name: Equipment
+    description: Equipment profiles
+  - name: Water Budget
+    description: Water budgeting and weather
+  - name: Design
+    description: Irrigation design engine
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, name]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  description: User email address
+                password:
+                  type: string
+                  minLength: 8
+                  description: Password (min 8 characters)
+                name:
+                  type: string
+                  description: User display name
+      responses:
+        '201':
+          description: User created successfully
+          headers:
+            Set-Cookie:
+              description: HttpOnly auth cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Login successful
+          headers:
+            Set-Cookie:
+              description: HttpOnly auth cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh JWT token
+      responses:
+        '200':
+          description: Token refreshed
+          headers:
+            Set-Cookie:
+              description: HttpOnly auth cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+        '401':
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/google:
+    get:
+      tags: [Auth]
+      summary: Initiate Google OAuth flow
+      responses:
+        '200':
+          description: OAuth URL returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    description: Google OAuth authorization URL
+                  state:
+                    type: string
+                    description: OAuth state for CSRF protection
+        '501':
+          description: Google OAuth not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/github:
+    get:
+      tags: [Auth]
+      summary: Initiate GitHub OAuth flow
+      responses:
+        '200':
+          description: OAuth URL returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                    description: GitHub OAuth authorization URL
+                  state:
+                    type: string
+        '501':
+          description: GitHub OAuth not configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /workspaces:
+    get:
+      tags: [Workspaces]
+      summary: List user's workspaces
+      responses:
+        '200':
+          description: List of workspaces
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workspaces:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Workspace'
+    post:
+      tags: [Workspaces]
+      summary: Create a new workspace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                  pattern: '^[a-z0-9-]+$'
+      responses:
+        '201':
+          description: Workspace created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workspace:
+                    $ref: '#/components/schemas/Workspace'
+                  token:
+                    type: string
+        '409':
+          description: Slug already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /workspaces/{id}:
+    get:
+      tags: [Workspaces]
+      summary: Get workspace by ID
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Workspace details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workspace:
+                    $ref: '#/components/schemas/Workspace'
+        '404':
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /workspaces/{id}/members:
+    get:
+      tags: [Workspaces]
+      summary: List workspace members
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: List of members
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WorkspaceMember'
+    post:
+      tags: [Workspaces]
+      summary: Invite a member
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email:
+                  type: string
+                  format: email
+                role:
+                  type: string
+                  enum: [admin, engineer, viewer, client]
+      responses:
+        '201':
+          description: Member invited
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: member invited
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /workspaces/{id}/activity:
+    get:
+      tags: [Workspaces]
+      summary: Get activity logs
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        '200':
+          description: Activity logs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activity:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ActivityLogEntry'
+
+  /projects:
+    get:
+      tags: [Projects]
+      summary: List projects
+      parameters:
+        - name: workspace_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of projects
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Project'
+    post:
+      tags: [Projects]
+      summary: Create a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workspace_id, name]
+              properties:
+                workspace_id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                description:
+                  type: string
+                climate_zone:
+                  type: string
+      responses:
+        '201':
+          description: Project created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project:
+                    $ref: '#/components/schemas/Project'
+
+  /projects/{id}:
+    get:
+      tags: [Projects]
+      summary: Get project
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Project details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project:
+                    $ref: '#/components/schemas/Project'
+    patch:
+      tags: [Projects]
+      summary: Update project
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                climate_zone:
+                  type: string
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: updated
+    delete:
+      tags: [Projects]
+      summary: Delete project
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+
+  /projects/{id}/share:
+    post:
+      tags: [Projects]
+      summary: Create share link
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  description: Optional password protection
+                expires_at:
+                  type: integer
+                  description: Unix timestamp for expiration
+      responses:
+        '201':
+          description: Share link created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  link:
+                    $ref: '#/components/schemas/ShareLink'
+    get:
+      tags: [Projects]
+      summary: List share links
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: List of share links
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  links:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ShareLink'
+
+  /projects/{id}/parcels:
+    get:
+      tags: [Parcels]
+      summary: List parcels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: List of parcels
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parcels:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Parcel'
+    post:
+      tags: [Parcels]
+      summary: Create parcel
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, geometry]
+              properties:
+                name:
+                  type: string
+                geometry:
+                  $ref: '#/components/schemas/GeoJSON'
+      responses:
+        '201':
+          description: Parcel created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parcel:
+                    $ref: '#/components/schemas/Parcel'
+
+  /projects/{id}/parcels/{pid}:
+    get:
+      tags: [Parcels]
+      summary: Get parcel
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      responses:
+        '200':
+          description: Parcel details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parcel:
+                    $ref: '#/components/schemas/Parcel'
+    patch:
+      tags: [Parcels]
+      summary: Update parcel
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                geometry:
+                  $ref: '#/components/schemas/GeoJSON'
+                soil_type_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Updated
+    delete:
+      tags: [Parcels]
+      summary: Delete parcel
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      responses:
+        '200':
+          description: Deleted
+
+  /projects/{id}/parcels/{pid}/compaction:
+    get:
+      tags: [Parcels]
+      summary: Get compaction risk assessment
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      responses:
+        '200':
+          description: Compaction risk data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  soil:
+                    $ref: '#/components/schemas/SoilProfile'
+                  risks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CompactionRisk'
+                  parcel_geo:
+                    $ref: '#/components/schemas/GeoJSON'
+
+  /projects/{id}/parcels/{pid}/row-layout:
+    get:
+      tags: [Parcels]
+      summary: Get recommended row layout
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      responses:
+        '200':
+          description: Row layout recommendations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RowLayout'
+
+  /projects/{id}/parcels/import-geojson:
+    post:
+      tags: [Parcels]
+      summary: Import GeoJSON parcels
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [geojson]
+              properties:
+                geojson:
+                  description: GeoJSON FeatureCollection
+                  type: object
+                name_field:
+                  type: string
+                  description: Property name to use as parcel name
+      responses:
+        '201':
+          description: Parcels imported
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created:
+                    type: integer
+                  parcels:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+
+  /projects/{id}/parcels/{pid}/export-geojson:
+    get:
+      tags: [Parcels]
+      summary: Export parcel as GeoJSON
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      responses:
+        '200':
+          description: GeoJSON Feature
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeoJSONFeature'
+
+  /projects/{id}/paths:
+    get:
+      tags: [Parcels]
+      summary: List field paths
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: List of field paths
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paths:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FieldPath'
+    post:
+      tags: [Parcels]
+      summary: Create field path
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path_type, geometry, width_m]
+              properties:
+                parcel_id:
+                  type: string
+                  format: uuid
+                path_type:
+                  type: string
+                  enum: [row, headland, access_road, irrigation_line]
+                geometry:
+                  $ref: '#/components/schemas/GeoJSON'
+                width_m:
+                  type: number
+                purpose:
+                  type: string
+      responses:
+        '201':
+          description: Path created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  path:
+                    $ref: '#/components/schemas/FieldPath'
+
+  /projects/{id}/water-budget:
+    get:
+      tags: [Water Budget]
+      summary: Get water budget
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Water budget data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  budget:
+                    type: object
+
+  /projects/{id}/water-budget/daily:
+    get:
+      tags: [Water Budget]
+      summary: Get daily water balance
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Daily water balance
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  daily:
+                    type: array
+                    items:
+                      type: object
+
+  /projects/{id}/water-budget/weather:
+    post:
+      tags: [Water Budget]
+      summary: Fetch weather data from Open-Meteo
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Weather data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  latitude:
+                    type: number
+                  longitude:
+                    type: number
+                  daily:
+                    type: object
+                  climate:
+                    type: object
+
+  /projects/{id}/design/{pid}:
+    get:
+      tags: [Design]
+      summary: Get irrigation design
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      responses:
+        '200':
+          description: Irrigation design
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  design:
+                    $ref: '#/components/schemas/IrrigationDesign'
+    post:
+      tags: [Design]
+      summary: Run irrigation design engine
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DesignParams'
+      responses:
+        '200':
+          description: Design result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  design:
+                    $ref: '#/components/schemas/IrrigationDesign'
+
+  /projects/{id}/design/{pid}/export-pdf:
+    get:
+      tags: [Design]
+      summary: Export design as PDF
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      responses:
+        '200':
+          description: PDF HTML
+          content:
+            text/html:
+              schema:
+                type: string
+
+  /projects/{id}/design/{pid}/export-csv:
+    get:
+      tags: [Design]
+      summary: Export design as CSV
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/ParcelId'
+      responses:
+        '200':
+          description: CSV data
+          content:
+            text/csv:
+              schema:
+                type: string
+
+  /crops:
+    get:
+      tags: [Crops]
+      summary: List all crops
+      security: []
+      responses:
+        '200':
+          description: List of crops
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  crops:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Crop'
+
+  /crops/{id}:
+    get:
+      tags: [Crops]
+      summary: Get crop by ID
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Crop details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  crop:
+                    $ref: '#/components/schemas/Crop'
+
+  /soils:
+    get:
+      tags: [Soils]
+      summary: List all soil types
+      security: []
+      responses:
+        '200':
+          description: List of soil types
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  soils:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SoilType'
+
+  /soils/{id}:
+    get:
+      tags: [Soils]
+      summary: Get soil type by ID
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Soil type details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  soil:
+                    $ref: '#/components/schemas/SoilType'
+
+  /equipment:
+    get:
+      tags: [Equipment]
+      summary: List equipment profiles
+      security: []
+      responses:
+        '200':
+          description: List of equipment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  equipment:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EquipmentProfile'
+
+  /equipment/{id}:
+    get:
+      tags: [Equipment]
+      summary: Get equipment profile
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Equipment details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  equipment:
+                    $ref: '#/components/schemas/EquipmentProfile'
+
+  /irrigation-system-types:
+    get:
+      tags: [Design]
+      summary: List irrigation system types
+      security: []
+      responses:
+        '200':
+          description: List of system types
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  types:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                        description:
+                          type: string
+
+components:
+  parameters:
+    WorkspaceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ProjectId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ParcelId:
+      name: pid
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        token:
+          type: string
+        workspace_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        avatar_url:
+          type: string
+        locale:
+          type: string
+      required: [id, email, name]
+
+    Workspace:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: string
+        plan:
+          type: string
+        settings:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required: [id, name, slug]
+
+    WorkspaceMember:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [owner, admin, engineer, viewer, client]
+        invited_at:
+          type: string
+          format: date-time
+        accepted_at:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/User'
+
+    Project:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        location:
+          type: string
+        bounds:
+          $ref: '#/components/schemas/GeoJSON'
+        climate_zone:
+          type: string
+        settings:
+          type: object
+        created_by:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Parcel:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        geometry:
+          $ref: '#/components/schemas/GeoJSON'
+        area_sqm:
+          type: number
+        perimeter_m:
+          type: number
+        elevation_m:
+          type: number
+        slope_degrees:
+          type: number
+        slope_aspect_degrees:
+          type: number
+        soil_type_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    FieldPath:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        parcel_id:
+          type: string
+          format: uuid
+        path_type:
+          type: string
+          enum: [row, headland, access_road, irrigation_line]
+        geometry:
+          $ref: '#/components/schemas/GeoJSON'
+        width_m:
+          type: number
+        purpose:
+          type: string
+        usage_count:
+          type: integer
+
+    ShareLink:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        token:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    Crop:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        name_zh:
+          type: string
+        name_es:
+          type: string
+        category:
+          type: string
+        root_depth_cm:
+          type: number
+        effective_root_depth_cm:
+          type: number
+        kc_values:
+          type: object
+        peak_et_mm_day:
+          type: number
+        water_requirement_mm_season:
+          type: number
+        allowable_deficit:
+          type: number
+        row_spacing_min_m:
+          type: number
+        row_spacing_max_m:
+          type: number
+        plant_spacing_min_m:
+          type: number
+        plant_spacing_max_m:
+          type: number
+        tolerates_drought:
+          type: boolean
+        frost_tolerance_c:
+          type: number
+        tags:
+          type: array
+          items:
+            type: string
+
+    SoilType:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        name_zh:
+          type: string
+        name_es:
+          type: string
+        texture:
+          type: string
+        bulk_density_g_cm3:
+          type: number
+        field_capacity_vol_pct:
+          type: number
+        wilting_point_vol_pct:
+          type: number
+        available_water_mm_m:
+          type: number
+        infiltration_rate_mm_h:
+          type: number
+        compaction_risk:
+          type: string
+        hydraulic_conductivity_m_day:
+          type: number
+
+    SoilProfile:
+      type: object
+      properties:
+        name:
+          type: string
+        texture:
+          type: string
+        bulk_density_g_cm3:
+          type: number
+        field_capacity_vol_pct:
+          type: number
+        wilting_point_vol_pct:
+          type: number
+        available_water_mm_m:
+          type: number
+        infiltration_rate_mm_h:
+          type: number
+        compaction_risk:
+          type: string
+        hydraulic_conductivity_m_day:
+          type: number
+
+    EquipmentProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspace_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        equipment_type:
+          type: string
+          enum: [tractor, sprayer, harvester, irrigation_machine, other]
+        width_m:
+          type: number
+        length_m:
+          type: number
+        height_m:
+          type: number
+        min_turn_radius_m:
+          type: number
+        wheel_track_m:
+          type: number
+        ground_pressure_kpa:
+          type: number
+        attachment_width_m:
+          type: number
+        is_custom:
+          type: boolean
+
+    CompactionRisk:
+      type: object
+      properties:
+        equipment_name:
+          type: string
+        risk_level:
+          type: string
+          enum: [low, medium, high]
+        risk_score:
+          type: number
+        recommendations:
+          type: array
+          items:
+            type: string
+
+    RowLayout:
+      type: object
+      properties:
+        row_direction_degrees:
+          type: number
+        row_spacing_m:
+          type: number
+        plant_spacing_m:
+          type: number
+        headland_width_m:
+          type: number
+        total_rows:
+          type: integer
+        row_length_m:
+          type: number
+        total_row_length_m:
+          type: number
+        headland_area_sqm:
+          type: number
+        net_plantable_area_sqm:
+          type: number
+        plants_total:
+          type: integer
+        warnings:
+          type: array
+          items:
+            type: string
+
+    GeoJSON:
+      description: GeoJSON geometry object
+      type: object
+
+    GeoJSONFeature:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [Feature]
+        geometry:
+          $ref: '#/components/schemas/GeoJSON'
+        properties:
+          type: object
+
+    IrrigationDesign:
+      type: object
+      description: Full irrigation system design output
+      properties:
+        design_flow_rate_l_h:
+          type: number
+        design_pressure_kpa:
+          type: number
+        system_type:
+          type: string
+        lateral_spacing_m:
+          type: number
+        emitter_spacing_m:
+          type: number
+        num_laterals:
+          type: integer
+        total_emitters:
+          type: integer
+        pipe_segments:
+          type: array
+          items:
+            type: object
+        pump_required:
+          type: boolean
+        total_dynamic_head_m:
+          type: number
+
+    DesignParams:
+      type: object
+      properties:
+        system_type:
+          type: string
+          enum: [drip, micro_sprinkler, impact_sprinkler, center_pivot]
+        emitter_flow_l_h:
+          type: number
+        emitter_spacing_m:
+          type: number
+        row_spacing_m:
+          type: number
+        design_pressure_kpa:
+          type: number
+        irrigation_efficiency:
+          type: number
+
+    ActivityLogEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          type: string
+        entity_type:
+          type: string
+        entity_id:
+          type: string
+          format: uuid
+        details:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        user_name:
+          type: string

@@ -6,132 +6,99 @@
         <span class="font-semibold">Map Editor — {{ project?.name }}</span>
       </div>
       <div class="flex items-center gap-2">
-        <select v-model="activeTileSource" class="text-sm border rounded px-2 py-1">
-          <option value="osm">OpenStreetMap</option>
-          <option value="satellite">Satellite</option>
-          <option value="custom">Custom WMS</option>
-        </select>
+        <TileSources />
         <button @click="importGeoJSON" class="text-sm border px-3 py-1 rounded hover:bg-gray-50">Import GeoJSON</button>
         <button @click="exportGeoJSON" class="text-sm border px-3 py-1 rounded hover:bg-gray-50">Export</button>
       </div>
     </div>
     <div class="flex-1 relative">
-      <div ref="mapContainer" class="absolute inset-0"></div>
-      <CompactionHeatmap v-if="selectedParcelId" :map="map" :project-id="projectId" :parcel-id="selectedParcelId" />
-      <RowLayout ref="rowLayoutRef" v-if="selectedParcelId" :map="map" :project-id="projectId" :parcel-id="selectedParcelId" />
-      <RoleGate :requires="['engineer']">
-        <div class="absolute top-4 right-4 bg-white rounded-lg shadow p-3 z-[1000]">
-          <p class="text-xs text-gray-500 mb-2">Draw Tools</p>
-          <div class="flex flex-col gap-1">
-            <button @click="setDrawMode('polygon')" :class="drawMode === 'polygon' ? 'bg-emerald-100' : ''"
-              class="text-sm px-3 py-1 border rounded hover:bg-gray-50">Parcel</button>
-            <button @click="setDrawMode('polyline')" :class="drawMode === 'polyline' ? 'bg-emerald-100' : ''"
-              class="text-sm px-3 py-1 border rounded hover:bg-gray-50">Row/Path</button>
-            <button @click="setDrawMode('marker')" :class="drawMode === 'marker' ? 'bg-emerald-100' : ''"
-              class="text-sm px-3 py-1 border rounded hover:bg-gray-50">Marker</button>
-            <button @click="setDrawMode(null)" class="text-sm px-3 py-1 border rounded hover:bg-gray-50">Select</button>
-          </div>
-        </div>
-      </RoleGate>
+      <MapView
+        ref="mapViewRef"
+        @map-ready="onMapReady"
+        @draw-created="onDrawCreated"
+      />
+      <CompactionHeatmap
+        v-if="selectedParcelId"
+        :map="mapInstance"
+        :project-id="projectId"
+        :parcel-id="selectedParcelId"
+      />
+      <RowLayout
+        ref="rowLayoutRef"
+        v-if="selectedParcelId"
+        :map="mapInstance"
+        :project-id="projectId"
+        :parcel-id="selectedParcelId"
+      />
+      <DrawTools
+        v-if="mapInstance"
+        :map="mapInstance"
+        :draw-control="drawControlInstance"
+      />
+      <ParcelLayer
+        v-if="mapInstance"
+        :map="mapInstance"
+        :parcels="projectStore.parcels"
+        :selected-parcel-id="selectedParcelId"
+        @parcel-select="onParcelSelect"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import L from 'leaflet'
-import 'leaflet-draw'
+import axios from 'axios'
 import { useProjectStore } from '../stores/project'
+import { useMapStore } from '../stores/map'
+import MapView from '../components/map/MapView.vue'
+import DrawTools from '../components/map/DrawTools.vue'
+import TileSources from '../components/map/TileSources.vue'
+import ParcelLayer from '../components/map/ParcelLayer.vue'
 import CompactionHeatmap from '../components/map/CompactionHeatmap.vue'
 import RowLayout from '../components/map/RowLayout.vue'
-import RoleGate from '../components/shared/RoleGate.vue'
-import axios from 'axios'
 
 const route = useRoute()
 const projectId = route.params.id as string
 const projectStore = useProjectStore()
+const mapStore = useMapStore()
 
-const mapContainer = ref<HTMLElement | null>(null)
-let map: L.Map | null = null
-const selectedParcelId = ref<string | null>(null)
+const mapViewRef = ref<InstanceType<typeof MapView> | null>(null)
 const rowLayoutRef = ref<InstanceType<typeof RowLayout> | null>(null)
-let drawnItems: L.FeatureGroup | null = null
-let drawControl: L.Control.Draw | null = null
-const drawMode = ref<string | null>(null)
-const activeTileSource = ref('osm')
-
 const project = ref<any>(null)
-
-const tileSources: Record<string, string> = {
-  osm: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-  satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-}
+const mapInstance = ref<L.Map | null>(null)
+const drawControlInstance = ref<L.Control.Draw | null>(null)
+const selectedParcelId = computed(() => mapStore.selectedParcelId)
 
 onMounted(async () => {
   const { data } = await axios.get(`/api/v1/projects/${projectId}`)
   project.value = data.project
-
-  if (!mapContainer.value) return
-
-  map = L.map(mapContainer.value).setView([49.28, -119.5], 12)
-
-  L.tileLayer(tileSources[activeTileSource.value] || tileSources.osm, {
-    attribution: '© OpenStreetMap contributors',
-    maxZoom: 19,
-  }).addTo(map)
-
-  drawnItems = new L.FeatureGroup()
-  map.addLayer(drawnItems)
-
-  drawControl = new L.Control.Draw({
-    draw: { polygon: true, polyline: true, marker: true, circlemarker: false, circle: false, rectangle: false },
-    edit: { featureGroup: drawnItems },
-  })
-  map.addControl(drawControl)
-
-  map.on(L.Draw.Event.CREATED, async (e: any) => {
-    const layer = e.layer
-    drawnItems?.addLayer(layer)
-    if (e.layerType === 'polygon') {
-      const geojson = layer.toGeoJSON()
-      const name = prompt('Parcel name:') || 'Unnamed'
-      await projectStore.createParcel(projectId, name, geojson.geometry)
-    }
-  })
-
   await projectStore.fetchParcels(projectId)
-  loadParcelLayers()
 })
 
-watch(activeTileSource, (src) => {
-  if (!map) return
-  L.tileLayer(tileSources[src] || tileSources.osm, { maxZoom: 19 }).addTo(map)
-})
+function onMapReady(map: L.Map) {
+  mapInstance.value = map
+  if (mapViewRef.value) {
+    drawControlInstance.value = mapViewRef.value.getDrawControl() || null
+  }
+}
 
-function loadParcelLayers() {
-  projectStore.parcels.forEach((parcel) => {
-    if (!map || !parcel.geometry) return
-    try {
-      const isSelected = selectedParcelId.value === parcel.id
-      const layer = L.geoJSON(parcel.geometry, {
-        style: {
-          color: isSelected ? '#f59e0b' : '#10b981',
-          weight: isSelected ? 3 : 2,
-          fillOpacity: isSelected ? 0.3 : 0.2,
-        },
-      })
-      layer.bindTooltip(parcel.name || 'Parcel')
-      layer.on('click', () => {
-        selectedParcelId.value = parcel.id
-        loadParcelLayers()
-        updateParcelCentroid(parcel)
-      })
-      layer.addTo(map!)
-    } catch (e) {
-      console.error('Failed to render parcel geometry', e)
-    }
-  })
+function onDrawCreated(layer: L.Layer, layerType: string) {
+  if (layerType === 'polygon') {
+    const geojson = (layer as L.Polygon).toGeoJSON()
+    const name = prompt('Parcel name:') || 'Unnamed'
+    projectStore.createParcel(projectId, name, geojson.geometry)
+  }
+}
+
+function onParcelSelect(parcelId: string) {
+  mapStore.setSelectedParcel(parcelId)
+  const parcel = projectStore.parcels.find(p => p.id === parcelId)
+  if (parcel && rowLayoutRef.value) {
+    updateParcelCentroid(parcel)
+  }
 }
 
 function updateParcelCentroid(parcel: any) {
@@ -153,33 +120,6 @@ function updateParcelCentroid(parcel: any) {
   }
 }
 
-function setDrawMode(mode: string | null) {
-  drawMode.value = mode
-  if (!map || !drawControl) return
-
-  const toolbar = (drawControl as any)._toolbars?.draw
-  if (!toolbar) return
-
-  if (mode === null) {
-    toolbar.polygon?.handler?.disable()
-    toolbar.polyline?.handler?.disable()
-    toolbar.marker?.handler?.disable()
-    return
-  }
-
-  toolbar.polygon?.handler?.disable()
-  toolbar.polyline?.handler?.disable()
-  toolbar.marker?.handler?.disable()
-
-  if (mode === 'polygon') {
-    toolbar.polygon?.handler?.enable()
-  } else if (mode === 'polyline') {
-    toolbar.polyline?.handler?.enable()
-  } else if (mode === 'marker') {
-    toolbar.marker?.handler?.enable()
-  }
-}
-
 async function importGeoJSON() {
   const input = document.createElement('input')
   input.type = 'file'
@@ -191,14 +131,21 @@ async function importGeoJSON() {
     const geojson = JSON.parse(text)
     await axios.post(`/api/v1/projects/${projectId}/parcels/import-geojson`, { geojson })
     await projectStore.fetchParcels(projectId)
-    loadParcelLayers()
   }
   input.click()
 }
 
 function exportGeoJSON() {
-  if (!drawnItems) return
-  const data = drawnItems.toGeoJSON()
+  const data = {
+    type: 'FeatureCollection',
+    features: projectStore.parcels
+      .filter(p => p.geometry)
+      .map(p => ({
+        type: 'Feature',
+        geometry: p.geometry,
+        properties: { name: p.name, id: p.id },
+      })),
+  }
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -206,8 +153,4 @@ function exportGeoJSON() {
   a.download = 'parcels.geojson'
   a.click()
 }
-
-onUnmounted(() => {
-  map?.remove()
-})
 </script>

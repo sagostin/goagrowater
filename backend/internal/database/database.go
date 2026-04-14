@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"log"
+	"time"
 
 	"github.com/agrowater/backend/internal/config"
 	_ "github.com/lib/pq"
@@ -17,7 +18,9 @@ func Connect(cfg *config.Config) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(25)
-	db.SetMaxIdleConns(5)
+	db.SetMaxIdleConns(10)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	db.SetConnMaxIdleTime(10 * time.Minute)
 	return db, nil
 }
 
@@ -242,6 +245,10 @@ func Migrate(db *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_parcels_project ON parcels(project_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_parcels_geometry ON parcels USING GIST(geometry)`,
 		`CREATE INDEX IF NOT EXISTS idx_field_paths_project ON field_paths(project_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_field_paths_parcel ON field_paths(parcel_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_workspace_members_user ON workspace_members(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_crop_assignments_parcel ON crop_assignments(parcel_id)`,
 
 		`CREATE OR REPLACE FUNCTION update_parcel_geometry()
 		RETURNS TRIGGER AS $$

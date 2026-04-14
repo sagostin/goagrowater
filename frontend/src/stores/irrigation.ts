@@ -81,18 +81,18 @@ export const useIrrigationStore = defineStore('irrigation', () => {
   }
 
   async function runDesign(projectId: string, parcelId: string, params: any) {
-    const { data } = await axios.post(`${API}/projects/${projectId}/design/${parcelId}`, params)
+    const { data } = await axios.post(`${API}/projects/${projectId}/design/${parcelId}`, params, { withCredentials: true })
     designResult.value = data.design
     return data.design
   }
 
   async function fetchWaterBudget(projectId: string) {
-    const { data } = await axios.get(`${API}/projects/${projectId}/water-budget`)
+    const { data } = await axios.get(`${API}/projects/${projectId}/water-budget`, { withCredentials: true })
     waterBudget.value = data.budget || []
   }
 
   async function fetchDailyWaterBalance(projectId: string) {
-    const { data } = await axios.get(`${API}/projects/${projectId}/water-budget/daily`)
+    const { data } = await axios.get(`${API}/projects/${projectId}/water-budget/daily`, { withCredentials: true })
     dailyBalance.value = data.daily || []
   }
 
@@ -100,7 +100,7 @@ export const useIrrigationStore = defineStore('irrigation', () => {
     const params = new URLSearchParams()
     if (startDate) params.set('start_date', startDate)
     if (endDate) params.set('end_date', endDate)
-    const { data } = await axios.get(`${API}/projects/${projectId}/water-budget/weather?${params}`)
+    const { data } = await axios.get(`${API}/projects/${projectId}/water-budget/weather?${params}`, { withCredentials: true })
     weatherData.value = data
     return data
   }

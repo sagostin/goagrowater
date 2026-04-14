@@ -32,7 +32,7 @@ export const useProjectStore = defineStore('project', () => {
   const parcels = ref<Parcel[]>([])
 
   async function fetchProjects(workspaceId: string) {
-    const { data } = await axios.get(`${API}/projects?workspace_id=${workspaceId}`)
+    const { data } = await axios.get(`${API}/projects?workspace_id=${workspaceId}`, { withCredentials: true })
     projects.value = data.projects || []
   }
 
@@ -42,18 +42,18 @@ export const useProjectStore = defineStore('project', () => {
       name,
       description,
       climate_zone: climateZone,
-    })
+    }, { withCredentials: true })
     projects.value.unshift(data.project)
     return data.project
   }
 
   async function fetchParcels(projectId: string) {
-    const { data } = await axios.get(`${API}/projects/${projectId}/parcels`)
+    const { data } = await axios.get(`${API}/projects/${projectId}/parcels`, { withCredentials: true })
     parcels.value = data.parcels || []
   }
 
   async function createParcel(projectId: string, name: string, geometry: any) {
-    const { data } = await axios.post(`${API}/projects/${projectId}/parcels`, { name, geometry })
+    const { data } = await axios.post(`${API}/projects/${projectId}/parcels`, { name, geometry }, { withCredentials: true })
     parcels.value.push(data.parcel)
     return data.parcel
   }

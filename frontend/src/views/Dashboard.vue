@@ -22,14 +22,16 @@
     <div v-else>
       <div class="mb-4 flex gap-2">
         <RoleGate :requires="['admin']">
-          <select v-model="authStore.workspaceId" class="border rounded px-3 py-2">
-            <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
-          </select>
-          <button v-if="!authStore.workspaceId" @click="showCreateWorkspace = true" class="border border-emerald-600 text-emerald-600 px-4 py-2 rounded">+ New Workspace</button>
+          <template #default>
+            <select v-model="authStore.workspaceId" class="border rounded px-3 py-2">
+              <option v-for="ws in workspaces" :key="ws.id" :value="ws.id">{{ ws.name }}</option>
+            </select>
+            <button v-if="!authStore.workspaceId" @click="showCreateWorkspace = true" class="border border-emerald-600 text-emerald-600 px-4 py-2 rounded">+ New Workspace</button>
+          </template>
+          <template #fallback>
+            <span class="text-gray-500 px-3 py-2">{{ workspaces.find(w => w.id === authStore.workspaceId)?.name }}</span>
+          </template>
         </RoleGate>
-        <template #fallback>
-          <span class="text-gray-500 px-3 py-2">{{ workspaces.find(w => w.id === authStore.workspaceId)?.name }}</span>
-        </template>
       </div>
 
       <div v-if="projectStore.projects.length === 0" class="text-center py-16 bg-white rounded-lg shadow">

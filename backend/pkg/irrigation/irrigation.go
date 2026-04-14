@@ -29,6 +29,8 @@ package irrigation
 
 import (
 	"errors"
+
+	"github.com/agrowater/backend/pkg/irrigation/standards"
 )
 
 type Standard string
@@ -123,8 +125,8 @@ var DefaultParams = DesignParams{
 	RowSpacingM:           3.0,
 	MaxLateralLengthM:     150.0,
 	MaxVelocityMs:         1.5,
-	MinPressureKpa:        70.0,
-	ApplicationEfficiency: 0.90,
+	MinPressureKpa:        standards.Get("FAO").EmitterPressureKpa("drip"),
+	ApplicationEfficiency: standards.Get("FAO").ApplicationEfficiency("drip"),
 	FittingLossFactor:     1.15,
 }
 
@@ -206,6 +208,10 @@ func NewDesign(parcelAreaSqM float64, crop CropProfile, soil SoilProfile, climat
 	}
 }
 
+// Run executes the irrigation design calculation pipeline.
+// It computes peak daily water demand, number of laterals, design flow rate,
+// and total dynamic head (TDH) based on the provided design parameters.
+// Returns an error if required parameters are invalid (zero or negative values).
 func (d *IrrigationSystemDesign) Run(params DesignParams) (*IrrigationSystemDesign, error) {
 	if d.TotalAreaSqM <= 0 {
 		return nil, errors.New("parcel area must be greater than zero")
@@ -225,6 +231,9 @@ func (d *IrrigationSystemDesign) Run(params DesignParams) (*IrrigationSystemDesi
 	return d, nil
 }
 
+// cropWaterDemand calculates peak daily water demand based on FAO-56 methodology.
+// Uses reference ET0 (5.0 mm/day default) multiplied by crop coefficient (Kc),
+// then adjusts for application efficiency to get gross irrigation requirement.
 func (d *IrrigationSystemDesign) cropWaterDemand(params DesignParams) float64 {
 	areaHa := d.TotalAreaSqM / 10000
 	peakET := 5.0
@@ -234,6 +243,9 @@ func (d *IrrigationSystemDesign) cropWaterDemand(params DesignParams) float64 {
 	return demand
 }
 
+// computeFlowRate calculates the total system flow rate by determining
+// the number of emitters per hectare based on row spacing and emitter spacing,
+// then multiplying by the emitter flow rate and total area.
 func (d *IrrigationSystemDesign) computeFlowRate(params DesignParams) float64 {
 	areaHa := d.TotalAreaSqM / 10000
 	emittersPerHa := 10000 / (params.RowSpacingM * params.EmitterSpacingM)
@@ -245,15 +257,23 @@ func (d *IrrigationSystemDesign) computeFlowRate(params DesignParams) float64 {
 	return float64(totalEmitters) * params.EmitterFlowLH
 }
 
+// computeTDH calculates Total Dynamic Head using ASABE/FAO standards.
+// TDH = elevation head + emitter pressure + friction losses + safety margin.
+// Pressure converted from kPa to meters using 1 kPa ≈ 0.102 m.
 func (d *IrrigationSystemDesign) computeTDH(params DesignParams) float64 {
+	std := standards.Get(string(d.Standard))
 	elevationHead := 10.0
-	emitterPressure := params.MinPressureKpa / 9.81
+	emitterPressure := std.EmitterPressureKpa(params.IrrigationSystemType) / 9.81
 	friction := 2.0
 	total := elevationHead + emitterPressure + friction + 1.0
 	d.RequiredPumpHeadM = total
 	return total
 }
 
+// ComputePipeSize calculates pipe diameter and friction losses using Hazen-Williams
+// approximation. Selects pipe diameter based on flow rate thresholds to maintain
+// velocity within acceptable limits (< 1.5-3.0 m/s depending on standard).
+// Fitting losses estimated at 15% of friction losses.
 func ComputePipeSize(flowRateLH float64, lengthM float64, maxVelocity float64, standard Standard) PipeSegment {
 	innerDiameter := 0.028
 	if flowRateLH > 1000 {
@@ -273,11 +293,18 @@ func ComputePipeSize(flowRateLH float64, lengthM float64, maxVelocity float64, s
 	}
 }
 
+// ComputePumpHead calculates pump power requirement in kW using:
+// Power (W) = Q (m³/s) × ρ (kg/m³) × g (m/s²) × H (m) / η
+// Where ρ ≈ 1000 kg/m³, g = 9.81 m/s², η = efficiency as decimal
 func ComputePumpHead(flowRateLH float64, totalDynamicHeadM float64, efficiency float64) float64 {
 	powerW := (flowRateLH / 1000 * 9.81 * totalDynamicHeadM) / (efficiency / 100)
 	return powerW / 1000
 }
 
+// ComputeWaterBudget calculates monthly water budget following FAO-56 methodology.
+// Effective rainfall = gross rainfall × 0.75 (accounts for runoff and deep percolation).
+// Irrigation requirement = ETc - effective rainfall (never negative).
+// Soil storage deficit tracks cumulative water shortage relative to field capacity.
 func ComputeWaterBudget(monthlyRainfallMm, monthlyETcMm, soilStorageMm float64) WaterBudgetResult {
 	effectiveRain := monthlyRainfallMm * 0.75
 	irrigationReq := monthlyETcMm - effectiveRain

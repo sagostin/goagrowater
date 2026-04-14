@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,11 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+var (
+	emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
+	validRoles = map[string]bool{"owner": true, "admin": true, "engineer": true, "viewer": true, "client": true}
+)
+
 type Handlers struct {
 	db      *sql.DB
 	cfg     *config.Config
@@ -34,7 +40,7 @@ type Handlers struct {
 	storage *storage.Client
 }
 
-func Register(api fiber.Router, db *sql.DB, cfg *config.Config, mw *middleware.Middleware) {
+func Register(api, auth fiber.Router, db *sql.DB, cfg *config.Config, mw *middleware.Middleware) {
 	e := email.NewClient(email.Config{
 		Host:     cfg.SMTPHost,
 		Port:     cfg.SMTPPort,
@@ -44,9 +50,9 @@ func Register(api fiber.Router, db *sql.DB, cfg *config.Config, mw *middleware.M
 	})
 	o := oauth.NewClient(oauth.Config{
 		GoogleClientID:     cfg.OauthGoogle,
-		GoogleClientSecret: "",
+		GoogleClientSecret: cfg.OauthGoogleSecret,
 		GitHubClientID:     cfg.OauthGithub,
-		GitHubClientSecret: "",
+		GitHubClientSecret: cfg.OauthGithubSecret,
 		RedirectURL:        "",
 	})
 	s, _ := storage.NewClient(cfg)
@@ -54,14 +60,15 @@ func Register(api fiber.Router, db *sql.DB, cfg *config.Config, mw *middleware.M
 
 	api.Get("/health", h.Health)
 
-	api.Post("/auth/register", h.Register)
-	api.Post("/auth/login", h.Login)
-	api.Post("/auth/refresh", h.RefreshToken)
+	auth.Post("/register", h.Register)
+	auth.Post("/login", h.Login)
+	auth.Post("/refresh", mw.Authenticate, h.RefreshToken)
+	auth.Get("/me", mw.Authenticate, h.Me)
 
-	api.Get("/auth/google", h.OAuthGoogle)
-	api.Get("/auth/github", h.OAuthGitHub)
-	api.Get("/auth/callback/google", h.OAuthGoogleCallback)
-	api.Get("/auth/callback/github", h.OAuthGitHubCallback)
+	auth.Get("/google", h.OAuthGoogle)
+	auth.Get("/github", h.OAuthGitHub)
+	auth.Get("/callback/google", h.OAuthGoogleCallback)
+	auth.Get("/callback/github", h.OAuthGitHubCallback)
 
 	workspaces := api.Group("/workspaces", mw.Authenticate)
 	workspaces.Get("/", h.ListWorkspaces)
@@ -133,6 +140,18 @@ func (h *Handlers) Health(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
+func (h *Handlers) setAuthCookie(c *fiber.Ctx, token string) {
+	c.Cookie(&fiber.Cookie{
+		Name:     "token",
+		Value:    token,
+		HTTPOnly: true,
+		Secure:   h.cfg.Environment == "production",
+		SameSite: "Lax",
+		Path:     "/",
+		MaxAge:   h.cfg.JWTExpiresH * 3600,
+	})
+}
+
 func (h *Handlers) Register(c *fiber.Ctx) error {
 	var body struct {
 		Email    string `json:"email"`
@@ -144,6 +163,12 @@ func (h *Handlers) Register(c *fiber.Ctx) error {
 	}
 	if body.Email == "" || body.Password == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "email and password required"})
+	}
+	if !emailRegex.MatchString(body.Email) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid email format"})
+	}
+	if len(body.Password) < 8 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "password must be at least 8 characters"})
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(body.Password), bcrypt.DefaultCost)
@@ -166,6 +191,7 @@ func (h *Handlers) Register(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to generate token"})
 	}
 
+	h.setAuthCookie(c, token)
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
 		"user":  models.User{ID: userID, Email: body.Email, Name: body.Name},
 		"token": token,
@@ -181,10 +207,13 @@ func (h *Handlers) logActivity(workspaceID, userID, action, entityType, entityID
 	if parcelID != nil {
 		plid = *parcelID
 	}
-	h.db.Exec(`
+	_, err := h.db.Exec(`
 		INSERT INTO activity_logs (workspace_id, user_id, action, entity_type, entity_id, project_id, parcel_id, details)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`, workspaceID, userID, action, entityType, entityID, pid, plid, detailsJSON)
+	if err != nil {
+		log.Printf("activity log error: %v", err)
+	}
 }
 
 func (h *Handlers) GetActivityLogs(c *fiber.Ctx) error {
@@ -231,32 +260,44 @@ func (h *Handlers) Login(c *fiber.Ctx) error {
 	}
 
 	var user models.User
-	var workspaceID, role string
+	var workspaceID, role *string
 	err := h.db.QueryRow(`
 		SELECT u.id, u.email, u.password_hash, u.name, u.avatar_url, u.locale,
 		       wm.workspace_id, wm.role
 		FROM users u
 		LEFT JOIN workspace_members wm ON wm.user_id = u.id
 		WHERE u.email = $1
+		ORDER BY wm.accepted_at DESC NULLS LAST
+		LIMIT 1
 	`, body.Email).Scan(&user.ID, &user.Email, &user.PasswordHash, &user.Name, &user.AvatarURL, &user.Locale, &workspaceID, &role)
 	if err != nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "invalid credentials"})
+	}
+
+	wsID := ""
+	if workspaceID != nil {
+		wsID = *workspaceID
+	}
+	wsRole := ""
+	if role != nil {
+		wsRole = *role
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(body.Password)); err != nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "invalid credentials"})
 	}
 
-	token, err := auth.GenerateToken(user.ID, user.Email, workspaceID, role, h.cfg.JWTSecret, h.cfg.JWTExpiresH)
+	token, err := auth.GenerateToken(user.ID, user.Email, wsID, wsRole, h.cfg.JWTSecret, h.cfg.JWTExpiresH)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to generate token"})
 	}
 
+	h.setAuthCookie(c, token)
 	return c.JSON(fiber.Map{
 		"user":         user,
 		"token":        token,
-		"workspace_id": workspaceID,
-		"role":         role,
+		"workspace_id": wsID,
+		"role":         wsRole,
 	})
 }
 
@@ -270,7 +311,21 @@ func (h *Handlers) RefreshToken(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to generate token"})
 	}
+	h.setAuthCookie(c, token)
 	return c.JSON(fiber.Map{"token": token})
+}
+
+func (h *Handlers) Me(c *fiber.Ctx) error {
+	userID := c.Locals("user_id").(string)
+	email := c.Locals("email").(string)
+	workspaceID := c.Locals("workspace_id").(string)
+	role := c.Locals("role").(string)
+
+	return c.JSON(fiber.Map{
+		"user":         models.User{ID: userID, Email: email},
+		"workspace_id": workspaceID,
+		"role":         role,
+	})
 }
 
 func (h *Handlers) OAuthGoogle(c *fiber.Ctx) error {
@@ -359,6 +414,7 @@ func (h *Handlers) handleOAuthUser(c *fiber.Ctx, userInfo *oauth.UserInfo, provi
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to generate token"})
 	}
 
+	h.setAuthCookie(c, token)
 	return c.JSON(fiber.Map{
 		"user":  models.User{ID: existingUserID, Email: userInfo.Email, Name: userInfo.Name},
 		"token": token,
@@ -367,12 +423,20 @@ func (h *Handlers) handleOAuthUser(c *fiber.Ctx, userInfo *oauth.UserInfo, provi
 
 func (h *Handlers) ListWorkspaces(c *fiber.Ctx) error {
 	userID := c.Locals("user_id").(string)
+	limit := c.QueryInt("limit", 50)
+	offset := c.QueryInt("offset", 0)
+	if limit > 200 {
+		limit = 200
+	}
+
 	rows, err := h.db.Query(`
 		SELECT w.id, w.name, w.slug, w.plan, w.settings, w.created_at, w.updated_at
 		FROM workspaces w
 		JOIN workspace_members wm ON wm.workspace_id = w.id
 		WHERE wm.user_id = $1
-	`, userID)
+		ORDER BY w.updated_at DESC
+		LIMIT $2 OFFSET $3
+	`, userID, limit, offset)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to list workspaces"})
 	}
@@ -386,7 +450,7 @@ func (h *Handlers) ListWorkspaces(c *fiber.Ctx) error {
 		}
 		workspaces = append(workspaces, w)
 	}
-	return c.JSON(fiber.Map{"workspaces": workspaces})
+	return c.JSON(fiber.Map{"workspaces": workspaces, "limit": limit, "offset": offset})
 }
 
 func (h *Handlers) CreateWorkspace(c *fiber.Ctx) error {
@@ -488,6 +552,9 @@ func (h *Handlers) InviteMember(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
+	if !validRoles[body.Role] {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid role"})
+	}
 
 	var userID string
 	err := h.db.QueryRow(`SELECT id FROM users WHERE email = $1`, body.Email).Scan(&userID)
@@ -587,6 +654,11 @@ func (h *Handlers) RemoveMember(c *fiber.Ctx) error {
 func (h *Handlers) ListProjects(c *fiber.Ctx) error {
 	workspaceID := c.Query("workspace_id")
 	userID := c.Locals("user_id").(string)
+	limit := c.QueryInt("limit", 50)
+	offset := c.QueryInt("offset", 0)
+	if limit > 200 {
+		limit = 200
+	}
 
 	query := `
 		SELECT p.id, p.workspace_id, p.name, p.description, p.location, p.bounds,
@@ -595,8 +667,9 @@ func (h *Handlers) ListProjects(c *fiber.Ctx) error {
 		LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $1
 		WHERE p.workspace_id = $2 AND (p.created_by = $1 OR pm.user_id = $1)
 		ORDER BY p.updated_at DESC
+		LIMIT $3 OFFSET $4
 	`
-	rows, err := h.db.Query(query, userID, workspaceID)
+	rows, err := h.db.Query(query, userID, workspaceID, limit, offset)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to list projects"})
 	}
@@ -611,7 +684,7 @@ func (h *Handlers) ListProjects(c *fiber.Ctx) error {
 		}
 		projects = append(projects, p)
 	}
-	return c.JSON(fiber.Map{"projects": projects})
+	return c.JSON(fiber.Map{"projects": projects, "limit": limit, "offset": offset})
 }
 
 func (h *Handlers) CreateProject(c *fiber.Ctx) error {
@@ -706,16 +779,17 @@ func (h *Handlers) CreateShareLink(c *fiber.Ctx) error {
 		passwordHash = &h
 	}
 
-	var expiresAt *string
-	if body.ExpiresAt != nil {
-		e := ""
-		expiresAt = &e
+	var expiresAt interface{}
+	if body.ExpiresAt != nil && *body.ExpiresAt > 0 {
+		expiresAt = time.Unix(*body.ExpiresAt, 0)
+	} else {
+		expiresAt = nil
 	}
 
 	userID := c.Locals("user_id").(string)
 	_, err := h.db.Exec(`
 		INSERT INTO project_share_links (id, project_id, token, password_hash, expires_at, created_by)
-		VALUES ($1, $2, $3, $4, NULLIF($5, '')::timestamptz, $6)
+		VALUES ($1, $2, $3, $4, $5, $6)
 	`, linkID, projectID, token, passwordHash, expiresAt, userID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to create share link"})
@@ -756,12 +830,20 @@ func (h *Handlers) DeleteShareLink(c *fiber.Ctx) error {
 
 func (h *Handlers) ListParcels(c *fiber.Ctx) error {
 	projectID := c.Params("id")
+	limit := c.QueryInt("limit", 50)
+	offset := c.QueryInt("offset", 0)
+	if limit > 200 {
+		limit = 200
+	}
+
 	rows, err := h.db.Query(`
 		SELECT id, project_id, name, geometry, area_sqm, perimeter_m,
 		       elevation_m, slope_degrees, slope_aspect_degrees, soil_type_id,
 		       created_at, updated_at
 		FROM parcels WHERE project_id = $1
-	`, projectID)
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3
+	`, projectID, limit, offset)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to list parcels"})
 	}
@@ -776,7 +858,7 @@ func (h *Handlers) ListParcels(c *fiber.Ctx) error {
 		}
 		parcels = append(parcels, p)
 	}
-	return c.JSON(fiber.Map{"parcels": parcels})
+	return c.JSON(fiber.Map{"parcels": parcels, "limit": limit, "offset": offset})
 }
 
 func (h *Handlers) CreateParcel(c *fiber.Ctx) error {
@@ -806,7 +888,9 @@ func (h *Handlers) CreateParcel(c *fiber.Ctx) error {
 	}
 
 	var workspaceID string
-	h.db.QueryRow(`SELECT workspace_id FROM projects WHERE id = $1`, projectID).Scan(&workspaceID)
+	if err := h.db.QueryRow(`SELECT workspace_id FROM projects WHERE id = $1`, projectID).Scan(&workspaceID); err != nil {
+		workspaceID = ""
+	}
 	h.logActivity(workspaceID, userID, "create", "parcel", parcelID, &projectID, &parcelID, map[string]interface{}{"name": body.Name})
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"parcel": models.Parcel{
@@ -857,8 +941,12 @@ func (h *Handlers) UpdateParcel(c *fiber.Ctx) error {
 	}
 
 	var projectID, workspaceID string
-	h.db.QueryRow(`SELECT project_id FROM parcels WHERE id = $1`, parcelID).Scan(&projectID)
-	h.db.QueryRow(`SELECT workspace_id FROM projects WHERE id = $1`, projectID).Scan(&workspaceID)
+	if err := h.db.QueryRow(`SELECT project_id FROM parcels WHERE id = $1`, parcelID).Scan(&projectID); err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "parcel not found"})
+	}
+	if err := h.db.QueryRow(`SELECT workspace_id FROM projects WHERE id = $1`, projectID).Scan(&workspaceID); err != nil {
+		workspaceID = ""
+	}
 	details := map[string]interface{}{}
 	if body.Name != nil {
 		details["name"] = *body.Name
@@ -1093,7 +1181,7 @@ func (h *Handlers) GetCompactionRisk(c *fiber.Ctx) error {
 
 	var soil irrigation.SoilProfile
 	if soilTypeID != nil {
-		h.db.QueryRow(`
+		_ = h.db.QueryRow(`
 			SELECT COALESCE(name,''), COALESCE(texture,''), COALESCE(bulk_density_g_cm3,0),
 			       COALESCE(field_capacity_vol_pct,0), COALESCE(wilting_point_vol_pct,0),
 			       COALESCE(available_water_mm_m,0), COALESCE(infiltration_rate_mm_h,0),
@@ -1187,7 +1275,7 @@ func (h *Handlers) GetRowLayout(c *fiber.Ctx) error {
 
 	var soil irrigation.SoilProfile
 	if parcel.SoilTypeID != nil {
-		h.db.QueryRow(`
+		_ = h.db.QueryRow(`
 			SELECT COALESCE(name,''), COALESCE(texture,''), COALESCE(bulk_density_g_cm3,0),
 			       COALESCE(field_capacity_vol_pct,0), COALESCE(wilting_point_vol_pct,0),
 			       COALESCE(available_water_mm_m,0), COALESCE(infiltration_rate_mm_h,0),
@@ -1200,10 +1288,10 @@ func (h *Handlers) GetRowLayout(c *fiber.Ctx) error {
 
 	var cropID *string
 	var kcValuesJSON []byte
-	h.db.QueryRow(`SELECT crop_id FROM crop_assignments WHERE parcel_id = $1`, parcelID).Scan(&cropID)
+	_ = h.db.QueryRow(`SELECT crop_id FROM crop_assignments WHERE parcel_id = $1`, parcelID).Scan(&cropID)
 	var crop irrigation.CropProfile
 	if cropID != nil && *cropID != "" {
-		h.db.QueryRow(`
+		_ = h.db.QueryRow(`
 			SELECT COALESCE(name,''), COALESCE(category,''), COALESCE(root_depth_cm,0),
 			       COALESCE(effective_root_depth_cm,0), kc_values, COALESCE(peak_et_mm_day,0),
 			       COALESCE(water_requirement_mm_season,0), COALESCE(allowable_deficit,0),
@@ -1769,7 +1857,9 @@ func (h *Handlers) RunDesignEngine(c *fiber.Ctx) error {
 	}
 
 	var workspaceID string
-	h.db.QueryRow(`SELECT workspace_id FROM projects WHERE id = $1`, projectID).Scan(&workspaceID)
+	if err := h.db.QueryRow(`SELECT workspace_id FROM projects WHERE id = $1`, projectID).Scan(&workspaceID); err != nil {
+		workspaceID = ""
+	}
 	h.logActivity(workspaceID, userID, "run_design", "irrigation_system", parcelID, &projectID, &parcelID, map[string]interface{}{
 		"system_type":   sysType,
 		"flow_rate_l_h": result.DesignFlowRateLH,

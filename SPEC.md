@@ -13,14 +13,37 @@ Agrowater is an open-source (BSL 1.1) web platform for irrigation engineers and 
 | Layer | Technology |
 |-------|------------|
 | Frontend | Vue 3 (TypeScript) + Vite + Pinia + Vue I18n |
-| Backend | Go 1.21+ with Fiber |
+| Backend | Go 1.24 with Fiber |
 | Database | PostgreSQL 15 + PostGIS 3 |
 | Maps | Leaflet + OpenStreetMap (primary); custom WMS/mbtiles for enterprise |
 | Auth | JWT + OAuth2 (Google/GitHub); workspace-scoped RBAC |
 | Calc Engine | Go package `github.com/agrowater/irrigation` (BSL, publicly exported) |
-| Storage | S3-compatible (MinIO on self-hosted; AWS/GCS on cloud) |
+| Storage | S3-compatible (RustFS on self-hosted; AWS/GCS on cloud) |
 | Deployment | Docker Compose (self-hosted); Kubernetes Helm (enterprise) |
 | Licensing | BSL 1.1 (open core, commercial use restricted 2 years); AGPL + commercial for embedded/enterprise |
+
+---
+
+## Recent Changes (v0.1.0)
+
+### Security Updates (2026-04-14)
+
+- **Config Validation**: `JWT_SECRET`, S3 credentials now validated at startup; fails in production if using defaults
+- **Auth Tokens**: httpOnly cookies with `Secure` flag in production, `SameSite=Lax`, Bearer token fallback
+- **OAuth**: Properly loads `OAUTH_GOOGLE_SECRET` and `OAUTH_GITHUB_SECRET` from environment
+- **Input Validation**: Email format validation, password min 8 chars, role enum validation
+- **Error Handling**: Activity log failures now logged instead of silently ignored
+
+### API Updates
+
+- **OpenAPI Spec**: Full REST API documented in `docs/api/openapi.yaml`
+- **Pagination**: List endpoints now accept `?limit=` and `?offset=` query params
+- **Response Consistency**: All endpoints return consistent JSON wrapper format
+
+### Architecture Changes
+
+- Repository pattern removed (was defined but unused)
+- Rate limiter note: in-memory implementation; use Redis-backed for multi-instance deployments
 
 ---
 
@@ -477,14 +500,14 @@ services:
     image: postgis/postgis:15-3.3
     environment: POSTGRES_PASSWORD, POSTGRES_DB
     volumes: pgdata:/var/lib/postgresql/data
-  minio:
-    image: minio/minio
+  rustfs:
+    image: rustfs/rustfs
     command: server /data --console-address ":9001"
-    volumes: miniodata:/data
+    volumes: rustfsdata:/data
   api:
     build: ./backend
     ports: ["8080:8080"]
-    depends_on: [postgres, minio]
+    depends_on: [postgres, rustfs]
     env_file: .env
   frontend:
     build: ./frontend

@@ -5,19 +5,24 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/agrowater/backend/internal/config"
 	"github.com/agrowater/backend/internal/database"
 	"github.com/agrowater/backend/internal/handlers"
 	"github.com/agrowater/backend/internal/middleware"
+	"github.com/gofiber/adaptor/v2"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
-	"github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 func main() {
 	cfg := config.Load()
+	if err := cfg.Validate(); err != nil {
+		log.Fatalf("config validation failed: %v", err)
+	}
 
 	db, err := database.Connect(cfg)
 	if err != nil {
@@ -33,8 +38,13 @@ func main() {
 	}
 
 	app := fiber.New(fiber.Config{
-		AppName:      "Agrowater API",
-		ServerHeader: "Agrowater",
+		AppName:               "Agrowater API",
+		ServerHeader:          "Agrowater",
+		DisableStartupMessage: false,
+		ReadTimeout:           30 * time.Second,
+		WriteTimeout:          30 * time.Second,
+		IdleTimeout:           120 * time.Second,
+		BodyLimit:             32 * 1024 * 1024, // 32 MB max request body
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
 			code := fiber.StatusInternalServerError
 			if e, ok := err.(*fiber.Error); ok {
@@ -47,14 +57,20 @@ func main() {
 	})
 
 	app.Use(recover.New())
-	app.Use(logger.New())
+	app.Use(middleware.SecurityHeaders())
+	app.Use(middleware.RequestID())
+	app.Use(middleware.StructuredLogger())
+	app.Use(middleware.Prometheus())
 	app.Use(cors.New(cors.Config{
-		AllowOrigins: cfg.CORSOrigins,
-		AllowMethods: "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-		AllowHeaders: "Origin,Content-Type,Accept,Authorization",
+		AllowOrigins:     cfg.CORSOrigins,
+		AllowMethods:     "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+		AllowHeaders:     "Origin,Content-Type,Accept,Authorization,X-Request-ID",
+		AllowCredentials: true,
 	}))
 
 	api := app.Group("/api/v1")
+
+	api.Get("/metrics", adaptor.HTTPHandler(promhttp.Handler()))
 
 	api.Use(middleware.RateLimit(100, 200))
 
@@ -63,7 +79,7 @@ func main() {
 
 	mw := middleware.NewMiddleware(cfg)
 
-	handlers.Register(api, db, cfg, mw)
+	handlers.Register(api, auth, db, cfg, mw)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)

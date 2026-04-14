@@ -52,16 +52,18 @@
         <div class="bg-white rounded-lg shadow p-6">
           <h2 class="text-lg font-semibold mb-4">Collaboration</h2>
           <RoleGate :requires="['engineer']">
-            <button class="w-full border border-emerald-600 text-emerald-600 px-4 py-2 rounded hover:bg-emerald-50">
-              Invite Collaborator
-            </button>
-            <button class="w-full mt-2 border border-gray-300 text-gray-600 px-4 py-2 rounded hover:bg-gray-50">
-              Share Link
-            </button>
+            <template #default>
+              <button class="w-full border border-emerald-600 text-emerald-600 px-4 py-2 rounded hover:bg-emerald-50">
+                Invite Collaborator
+              </button>
+              <button class="w-full mt-2 border border-gray-300 text-gray-600 px-4 py-2 rounded hover:bg-gray-50">
+                Share Link
+              </button>
+            </template>
+            <template #fallback>
+              <p class="text-sm text-gray-400">Contact a project editor to invite collaborators.</p>
+            </template>
           </RoleGate>
-          <template #fallback>
-            <p class="text-sm text-gray-400">Contact a project editor to invite collaborators.</p>
-          </template>
         </div>
       </div>
     </div>

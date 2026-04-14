@@ -5,7 +5,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useAuthStore, type Role } from '../stores/auth'
+import { useAuthStore, type Role } from '../../stores/auth'
 
 const props = defineProps<{
   requires?: Role | Role[]

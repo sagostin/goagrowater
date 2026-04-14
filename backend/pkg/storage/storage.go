@@ -19,9 +19,10 @@ type Client struct {
 }
 
 func NewClient(cfg *config.Config) (*Client, error) {
+	useSSL := cfg.Environment == "production"
 	client, err := minio.New(cfg.S3Endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(cfg.S3AccessKey, cfg.S3SecretKey, ""),
-		Secure: false,
+		Secure: useSSL,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create minio client: %w", err)
